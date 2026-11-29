@@ -1,4 +1,6 @@
-﻿namespace Library_Management_System.Models.VM.Category
+﻿using Library_Management_System.Models.VM.Book;
+
+namespace Library_Management_System.Models.VM.Category
 {
     public class DisplayCategoryVM
     {
@@ -12,5 +14,6 @@
         // Handy for the list page, filled with a Count() in your query projection
         [Display(Name = "Books")]
         public int BookCount { get; set; }
+        public List<DisplayBookVM>? Books { get; set; }
     }
 }

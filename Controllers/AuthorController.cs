@@ -1,4 +1,6 @@
-﻿namespace Library_Management_System.Controllers
+﻿using Microsoft.AspNetCore.Authorization;
+
+namespace Library_Management_System.Controllers
 {
     public class AuthorController : Controller
     {
@@ -19,12 +21,16 @@
             var author = await AuthorsAsDisplay().FirstOrDefaultAsync(u => u.Id==id);
             return author == null ? NotFound() : View(author);
         }
-        [HttpGet]
+
+        [Authorize(Roles = "Admin")]
+        [HttpGet, ValidateAntiForgeryToken]
         public IActionResult Create()
         {
             return View();
         }
-        [HttpPost]
+
+        [Authorize(Roles = "Admin")]
+        [HttpPost, ValidateAntiForgeryToken]
         public async Task<IActionResult> Add(CreateAuthorVM model)
         {
             if (!ModelState.IsValid)
@@ -45,7 +51,9 @@
             await _context.SaveChangesAsync();
             return RedirectToAction(nameof(Index));
         }
-        [HttpGet]
+
+        [Authorize(Roles = "Admin")]
+        [HttpPost, ValidateAntiForgeryToken]
         public async Task<IActionResult> Edit(int id)
         {
             var author = await _context.Authors.FirstOrDefaultAsync(a => a.Id == id);
@@ -55,7 +63,8 @@
             }
             return View( new EditAuthorVM {Id = author.Id , Name = author.Name , Bio = author.Bio});
         }
-        [HttpPost]
+        [Authorize(Roles = "Admin")]
+        [HttpPost, ValidateAntiForgeryToken]
         public async Task<IActionResult> Update(EditAuthorVM model)
         {
             if (!ModelState.IsValid)
@@ -77,7 +86,9 @@
             await _context.SaveChangesAsync();
             return RedirectToAction(nameof(GetById) , new { id = exist.Id });
         }
-        [HttpPost]
+
+        [Authorize(Roles = "Admin")]
+        [HttpPost, ValidateAntiForgeryToken]
         public async Task<IActionResult> Delete(int Id)
         {
             var item = await _context.Authors.FindAsync(Id);
@@ -87,6 +98,7 @@
             await _context.SaveChangesAsync();
             return RedirectToAction(nameof(Index));
         }
+
         private IQueryable<DisplayAuthorVM> AuthorsAsDisplay()
         {
             return _context.Authors.AsNoTracking()

@@ -11,6 +11,7 @@ namespace Library_Management_System.Controllers
             this._userManager = userManager;
             this._signInManager = signInManager;
         }
+
         [HttpGet]
         public IActionResult SignUp() => View(); 
         [HttpPost]
@@ -49,15 +50,23 @@ namespace Library_Management_System.Controllers
                     ModelState.AddModelError(string.Empty, err.Description);
                 return View(model);
             }
-            await _userManager.AddToRoleAsync(newUser, "Member");   // optional; the role must already exist
-            return RedirectToAction(nameof(SignUp));
+            var roleResult = await _userManager.AddToRoleAsync(newUser, "Member");
+            if (!roleResult.Succeeded)
+            {
+                await _userManager.DeleteAsync(newUser);
+                ModelState.AddModelError(string.Empty, "We could not finish creating your account. Please try again.");
+                return View(model);
+            }
+
+            TempData["Success"] = "Your account was created. You can sign in now."; // NEW: shown by the _Alerts partial
+            return RedirectToAction(nameof(SignIn));
         }
         [HttpGet]
         public IActionResult SignIn()
         {
             return View();
         }
-        [HttpPost]
+        [HttpPost, ValidateAntiForgeryToken]
         public async Task<IActionResult> SignIn(LoginVM model)
         {
             if (!ModelState.IsValid)
@@ -70,8 +79,13 @@ namespace Library_Management_System.Controllers
                 ModelState.AddModelError(string.Empty, "Invalid email or password.");   
                 return View(nameof(SignIn), model);
             }
+            if (user == null || user.IsDeleted) //soft-deleted accounts cannot sign in
+            {
+                ModelState.AddModelError(string.Empty, "Invalid email or password.");
+                return View(nameof(SignIn), model);
+            }
 
-            var result = await _signInManager.PasswordSignInAsync( user, model.Password, true, lockoutOnFailure: true);
+            var result = await _signInManager.PasswordSignInAsync( user, model.Password, model.RememberMe, lockoutOnFailure: true);
             if (!result.Succeeded)
             {
                 ModelState.AddModelError(string.Empty, "you entered worng information");
@@ -79,8 +93,8 @@ namespace Library_Management_System.Controllers
             }
             return RedirectToAction("Index", "Home");
         }
-        [HttpPost]                                                  
-        [ValidateAntiForgeryToken]                                  
+
+        [HttpPost,ValidateAntiForgeryToken]                                  
         public async Task<IActionResult> Logout()                   
         {                                                           
             await _signInManager.SignOutAsync();                    

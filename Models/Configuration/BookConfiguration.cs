@@ -13,7 +13,7 @@ namespace Library_Management_System.Models.Configuration
             builder.Property(b => b.PublishYear).IsRequired();
             builder.Property(b => b.AvailableCopies).IsRequired();
 
-            builder.HasIndex(b => b.ISBN).IsUnique();
+            
             builder.HasIndex(b => b.Title).IsUnique();
 
             // Configure the relationship with Category

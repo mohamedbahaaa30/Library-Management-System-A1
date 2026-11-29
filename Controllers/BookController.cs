@@ -1,5 +1,6 @@
 ﻿using Library_Management_System.Models.VM.Book;
 using Library_Management_System.Models.VM.Category;
+using Microsoft.AspNetCore.Authorization;
 
 namespace Library_Management_System.Controllers
 {
@@ -10,10 +11,12 @@ namespace Library_Management_System.Controllers
         {
             _context = context;
         }
-        public IActionResult Index()
+
+        private IQueryable<Book> ActiveBooks => _context.Books.Where(b => b.IsDeleted != true);
+        public async Task<IActionResult> Index()
         {
-            var results = BooksAsDisplay().ToList();
-            return results.Count() > 0 ? View(results) : View("Empty");
+            var results = await BooksAsDisplay().ToListAsync();
+            return results.Any()  ? View(results) : View("Empty");
         }
         [HttpGet]
         public async Task<IActionResult> GetById(int id)
@@ -21,6 +24,8 @@ namespace Library_Management_System.Controllers
             var book = await BooksAsDisplay().FirstOrDefaultAsync(c => c.Id == id);
             return book == null ? NotFound() : View(book);
         }
+
+        [Authorize(Roles = "Admin")] // only admins can open the create form
         [HttpGet]
         public async Task<IActionResult> Create()
         {
@@ -28,7 +33,9 @@ namespace Library_Management_System.Controllers
             await FillDropdownsAsync(model);
             return View(model);
         }
-        [HttpPost]
+
+        [Authorize(Roles = "Admin")] 
+        [HttpPost, ValidateAntiForgeryToken]
         public async Task<IActionResult> Add(CreateBookVM model)
         {
             if (!ModelState.IsValid)
@@ -38,7 +45,7 @@ namespace Library_Management_System.Controllers
             }
             var title = model.Title.Trim();
 
-            if (await _context.Books.AnyAsync(b => b.Title == title))
+            if (await ActiveBooks.AnyAsync(b => b.Title == title))
                 ModelState.AddModelError(nameof(model.Title), "A book with this title already exists.");
 
             if (!await _context.Categories.AnyAsync(c => c.Id == model.CategoryId))
@@ -66,20 +73,23 @@ namespace Library_Management_System.Controllers
                 AvailableCopies = model.AvailableCopies,
                 ISBN = model.ISBN,
                 CategoryId = model.CategoryId,
-                Authors = authors
+                Authors = authors,
+                IsDeleted = false
             };
             await _context.Books.AddAsync(book);
             await _context.SaveChangesAsync();
 
+            TempData["Success"] = "Book added successfully.";
             return RedirectToAction(nameof(Index));
         }
-        [HttpGet]
+
+        [Authorize(Roles = "Admin")]
+        [HttpPost, ValidateAntiForgeryToken]
         public async Task<IActionResult> Edit(int id)
         {
-            var book = await _context.Books.AsNoTracking()
+            var book = await ActiveBooks.AsNoTracking()
                     .Include(b => b.Authors)
                     .FirstOrDefaultAsync(b => b.Id == id);
-
             if (book == null) return NotFound();
 
             var model = new EditBookVM
@@ -91,13 +101,14 @@ namespace Library_Management_System.Controllers
                 AvailableCopies = book.AvailableCopies,
                 ISBN = book.ISBN,
                 CategoryId = book.CategoryId,
-                AuthorIds = book.Authors.Select(a => a.Id).ToList()
+                AuthorIds = book.Authors?.Select(a => a.Id).ToList() ?? new List<int>()
             };
-
             await FillDropdownsAsync(model);
             return View(model);
         }
-        [HttpPost()]
+
+        [Authorize(Roles = "Admin")] 
+        [HttpPost, ValidateAntiForgeryToken]
         public async Task<IActionResult> Update(EditBookVM model)
         {
             if (!ModelState.IsValid)
@@ -105,11 +116,11 @@ namespace Library_Management_System.Controllers
                 await FillDropdownsAsync(model); // fill the dropdown list again
                 return View(nameof(Edit),model);
             }
-            var existingBook = await _context.Books.Include(b => b.Authors).FirstOrDefaultAsync(b => b.Id == model.Id);
+            var existingBook = await ActiveBooks.Include(b => b.Authors).Include(b => b.BookCopies).FirstOrDefaultAsync(b => b.Id == model.Id);
             if (existingBook == null) return NotFound();
 
             var title = model.Title.Trim();
-            if (await _context.Books.AnyAsync(b => b.Title == title && b.Id != model.Id))
+            if (await ActiveBooks.AnyAsync(b => b.Title == title && b.Id != model.Id))
                 ModelState.AddModelError(nameof(model.Title), "A book with this title already exists.");
 
             if (!await _context.Categories.AnyAsync(c => c.Id == model.CategoryId))
@@ -140,13 +151,26 @@ namespace Library_Management_System.Controllers
             await _context.SaveChangesAsync();
             return RedirectToAction(nameof(GetById), new { id = existingBook.Id });
         }
-        [HttpPost]
-        public IActionResult Delete(int id)
+
+        [Authorize(Roles = "Admin")] 
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> Delete(int id)
         {
-            var book = _context.Books.FirstOrDefault(b => b.Id == id);
+            var book = await ActiveBooks.FirstOrDefaultAsync(b => b.Id == id);
             if (book == null)  return NotFound();
-            _context.Books.Remove(book);
-            _context.SaveChanges();
+
+            //do not delete book if someone loan it 
+            var hasActiveLoans = await _context.Loans
+                .AnyAsync(l => l.ReturnDate == null && l.BookCopy.BookId == id);
+            if (hasActiveLoans)
+            {
+                TempData["Error"] = "This book has active loans and cannot be deleted.";
+                return RedirectToAction(nameof(GetById), new { id });
+            }
+
+            book.IsDeleted = true;
+            await _context.SaveChangesAsync(); 
+            TempData["Success"] = "Book deleted."; 
             return RedirectToAction(nameof(Index));
         }
 
@@ -170,8 +194,7 @@ namespace Library_Management_System.Controllers
 
         // display vm
         private IQueryable<DisplayBookVM> BooksAsDisplay() =>
-            _context.Books
-                .AsNoTracking()
+            ActiveBooks.AsNoTracking()
                 .Select(b => new DisplayBookVM
                 {
                     Id = b.Id,
@@ -183,6 +206,5 @@ namespace Library_Management_System.Controllers
                     CategoryName = b.Category.Name,
                     AuthorNames = b.Authors.Select(a => a.Name).ToList()
                 });
-
     }
 }

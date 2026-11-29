@@ -1,4 +1,6 @@
-﻿using Library_Management_System.Models.VM.Category;
+﻿using Library_Management_System.Models.VM.Book;
+using Library_Management_System.Models.VM.Category;
+using Microsoft.AspNetCore.Authorization;
 namespace Library_Management_System.Controllers
 {
     public class CategoryController : Controller
@@ -8,6 +10,7 @@ namespace Library_Management_System.Controllers
         {
             _context = context;
         }
+
         [HttpGet]
         public async Task<IActionResult> Index()
         {
@@ -18,36 +21,61 @@ namespace Library_Management_System.Controllers
         [HttpGet]
         public async Task<IActionResult> GetById(int id)
         {
-            var category = await CategoriesAsDisplay().FirstOrDefaultAsync(c => c.Id == id);
+            var category = await _context.Categories.AsNoTracking()
+                .Where(c => c.Id == id)
+                .Select(c => new DisplayCategoryVM
+                {
+                    Id = c.Id,
+                    Name = c.Name,
+                    Description = c.Description,
+                    BookCount = c.Books!.Count(b => b.IsDeleted != true), 
+                    Books = c.Books!
+                        .Where(b => b.IsDeleted != true)
+                        .Select(b => new DisplayBookVM
+                        {
+                            Id = b.Id,
+                            Title = b.Title,
+                            Description = b.Description,
+                            PublishYear = b.PublishYear,
+                            AvailableCopies = b.AvailableCopies,
+                            ISBN = b.ISBN,
+                            CategoryName = c.Name,
+                            AuthorNames = b.Authors!.Select(a => a.Name).ToList()
+                        }).ToList()
+                })
+                .FirstOrDefaultAsync();
+
             return category == null ? NotFound() : View(category);
         }
         [HttpGet]
+        [Authorize(Roles = "Admin")]
         public IActionResult Create() => View();
-        
-        [HttpPost]
+
+        [Authorize(Roles = "Admin")]
+        [HttpPost , ValidateAntiForgeryToken]
         public async Task<IActionResult> Add(CreateCategoryVM model)
         {
             if (!ModelState.IsValid)  return View(nameof(Create),model);
-            
-            var Exist = _context.Categories.FirstOrDefault(c => c.Name == model.Name);
-            if (Exist != null)
+
+            var name = model.Name.Trim();
+            if (await _context.Categories.AnyAsync(c => c.Name == name))
             {
                 ModelState.AddModelError("Name", "A category with this name already exists.");
                 return View(nameof(Create), model);
             }
-            Category category = new Category
-            {
-                Name = model.Name,
-                Description = model.Description
-            };
-            await _context.Categories.AddAsync(category);
+
+            await _context.Categories.AddAsync( new Category { Name = model.Name, Description = model.Description });
+
             await _context.SaveChangesAsync();
+            TempData["Success"] = "Category added successfully.";
             return RedirectToAction(nameof(Index));
         }
-        [HttpGet]
-        public IActionResult Edit(int id)
+
+        [Authorize(Roles = "Admin")]
+        [HttpPost , ValidateAntiForgeryToken]
+        public async Task <IActionResult> Edit(int id)
         {
-            var category = _context.Categories.FirstOrDefault(c => c.Id == id);
+            var category = await _context.Categories.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id);
             if (category == null) return NotFound();
 
             EditCategoryVM editCategoryVM = new EditCategoryVM
@@ -58,7 +86,9 @@ namespace Library_Management_System.Controllers
             };
             return View(editCategoryVM);
         }
-        [HttpPost]
+
+        [Authorize(Roles = "Admin")]
+        [HttpPost, ValidateAntiForgeryToken]
         public async Task<IActionResult> Update(EditCategoryVM model)
         {
             if (!ModelState.IsValid) return View(nameof(Edit),model);
@@ -66,41 +96,53 @@ namespace Library_Management_System.Controllers
             var Exist = await _context.Categories.FindAsync(model.Id);
             if (Exist == null) return NotFound();
 
-            var takenName = await _context.Categories.AnyAsync(c => c.Name == model.Name && c.Id != model.Id );
+            var name = model.Name.Trim(); // NEW: trim
+            var takenName = await _context.Categories.AnyAsync(c => c.Name == name && c.Id != model.Id );
             if (takenName)
             {
                 ModelState.AddModelError("Name", "A category with this name already exists.");
                 return View(nameof(Edit), model);
             }
-            Exist.Name = model.Name;
+            Exist.Name = name;
             Exist.Description = model.Description;
             await _context.SaveChangesAsync();
+            TempData["Success"] = "Category updated successfully."; 
             return RedirectToAction(nameof(GetById), new {id =Exist.Id});
         }
-        [HttpPost]
-        public IActionResult Delete(int id)
+
+        [Authorize(Roles = "Admin")]
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> Delete(int id)
         {
-            var category = _context.Categories.FirstOrDefault(c => c.Id == id);
+            var category = await _context.Categories.FirstOrDefaultAsync(c => c.Id == id);
             if (category == null) return NotFound();
-            
-            _context.Categories.Remove(category);
-            _context.SaveChanges();
+
+            if (category.Books.Any())
+            {
+                TempData["Error"] = "This category has has copies , you cannot delete it";
+                return RedirectToAction(nameof(GetById), new { id }); 
+            }
+            _context.Categories.Remove(category); 
+            await _context.SaveChangesAsync();     
+
+            TempData["Success"] = "Category deleted."; 
             return RedirectToAction(nameof(Index));
         }
-
-
+       
         //display as vm
         private IQueryable<DisplayCategoryVM> CategoriesAsDisplay()
         {
-            var categories = _context.Categories.AsNoTracking()
-               .Select(c => new DisplayCategoryVM
-               {
-                   Id = c.Id,
-                   Name = c.Name,
-                   Description = c.Description,
-                   BookCount = c.Books.Count
-               });
+            var categories = _context.Categories
+                .Select(c => new DisplayCategoryVM
+                {
+                    Id = c.Id,
+                    Name = c.Name,
+                    Description = c.Description,
+                    BookCount = c.Books!.Count(b => b.IsDeleted != true)
+                });
+
             return categories;
-        }    
+        }
+
     }
 }
