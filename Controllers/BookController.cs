@@ -76,6 +76,9 @@ namespace Library_Management_System.Controllers
                 Authors = authors,
                 IsDeleted = false
             };
+            // add the book copies 
+            _context.BookCopies.AddRange(CreateCopies(book, model.AvailableCopies));
+
             await _context.Books.AddAsync(book);
             await _context.SaveChangesAsync();
 
@@ -206,5 +209,15 @@ namespace Library_Management_System.Controllers
                     CategoryName = b.Category.Name,
                     AuthorNames = b.Authors.Select(a => a.Name).ToList()
                 });
+
+        //seed book copies for each book after creating the book
+        private static IEnumerable<BookCopy> CreateCopies(Book book, int count) =>
+        Enumerable.Range(1, count).Select(n => new BookCopy
+        {
+            Book = book,                         // EF fills BookId after the insert
+            Status = BookCopyStatus.Available,
+            IsAvailable = true
+        });
     }
+
 }

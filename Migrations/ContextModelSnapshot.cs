@@ -201,9 +201,6 @@ namespace Library_Management_System.Migrations
 
                     b.HasIndex("CategoryId");
 
-                    b.HasIndex("ISBN")
-                        .IsUnique();
-
                     b.HasIndex("Title")
                         .IsUnique();
 
