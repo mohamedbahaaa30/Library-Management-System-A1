@@ -3,7 +3,7 @@
     ViewData["Title"] = Model.Name;
 }
 
-<div class="card shadow-sm">
+<div class="card shadow-sm mb-4">
     <div class="card-body">
         <h2 class="card-title">@Model.Name</h2>
         <p class="card-text">@Model.Description</p>
@@ -17,3 +17,63 @@
         }
     </div>
 </div>
+
+<h4 class="mb-3">Books</h4>
+
+@if (Model.Books == null || !Model.Books.Any())
+{
+    <div class="alert alert-info">No books in this category yet.</div>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-striped table-hover align-middle">
+            <thead class="table-dark">
+                <tr>
+                    <th>Title</th>
+                    <th>Authors</th>
+                    <th>ISBN</th>
+                    <th>Year</th>
+                    <th>Available</th>
+                    <th>Description</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var book in Model.Books)
+                {
+                    <tr>
+                        <td>@book.Title</td>
+                        <td>
+                            @if (book.AuthorNames != null && book.AuthorNames.Any())
+                            {
+                                @string.Join(", ", book.AuthorNames)
+                            }
+                            else
+                            {
+                                <span class="text-muted">Unknown</span>
+                            }
+                        </td>
+                        <td>@book.ISBN</td>
+                        <td>@book.PublishYear</td>
+                        <td>
+                            @if (book.AvailableCopies > 0)
+                            {
+                                <span class="badge bg-success">@book.AvailableCopies</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-danger">Unavailable</span>
+                            }
+                        </td>
+                        <td class="text-truncate" style="max-width: 250px;">@book.Description</td>
+                        <td>
+                            <a class="btn btn-sm btn-outline-primary"
+                               asp-controller="Books" asp-action="GetById" asp-route-id="@book.Id">Details</a>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
